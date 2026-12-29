@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Firma Perú (versión en Rust)" Language="3082" Codepage="1252" Version="$(var.Version)"
+           Manufacturer="Adaptación interna" UpgradeCode="B7D9A3C4-52E1-4F0B-8C66-1D3E9A70F5B2">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" Languages="3082"
+             Description="Firma digital de documentos PDF" />
+    <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más reciente instalada." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Condition Message="Este programa necesita Windows 10 o posterior de 64 bits."><![CDATA[Installed OR (VersionNT64 >= 603)]]></Condition>
+    <Icon Id="firma.ico" SourceFile="$(var.Raiz)\recursos\icono.ico" />
+    <Property Id="ARPPRODUCTICON" Value="firma.ico" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="DesktopFolder" />
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="ProgramFiles64Folder">
+        <!-- Carpeta propia: no toca la instalación del programa original en Java. -->
+        <Directory Id="Carpeta" Name="FirmaPeruRust">
+          <Component Id="Programa" Guid="*" Win64="yes"><File Id="Exe" Source="$(var.Dist)\FirmaPeru.exe" KeyPath="yes" /></Component>
+          <Component Id="Consola" Guid="*" Win64="yes"><File Source="$(var.Dist)\firma-cli.exe" KeyPath="yes" /></Component>
+          <Component Id="Pdfium" Guid="*" Win64="yes"><File Source="$(var.Dist)\pdfium.dll" KeyPath="yes" /></Component>
+          <Component Id="Licencias" Guid="*" Win64="yes"><File Source="$(var.Dist)\licencias.txt" KeyPath="yes" /></Component>
+          <Component Id="Accesos" Guid="*" Win64="yes">
+            <Shortcut Id="MenuInicio" Directory="ProgramMenuFolder" Name="Firma Perú (Rust)" Target="[Carpeta]FirmaPeru.exe"
+                      WorkingDirectory="Carpeta" Description="Firma digital de documentos PDF" />
+            <Shortcut Id="Escritorio" Directory="DesktopFolder" Name="Firma Perú (Rust)" Target="[Carpeta]FirmaPeru.exe"
+                      WorkingDirectory="Carpeta" Description="Firma digital de documentos PDF" />
+            <RegistryValue Root="HKCU" Key="SOFTWARE\FirmaPeruRust" Name="Accesos" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Todo" Level="1">
+      <ComponentRef Id="Programa" />
+      <ComponentRef Id="Consola" />
+      <ComponentRef Id="Pdfium" />
+      <ComponentRef Id="Licencias" />
+      <ComponentRef Id="Accesos" />
+      <ComponentGroupRef Id="FirmaPe" />
+    </Feature>
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Raiz)\instalador\aviso.rtf" />
+  </Product>
+</Wix>

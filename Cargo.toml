@@ -1,0 +1,55 @@
+[package]
+name = "firmaperu"
+version = "1.0.6"
+edition = "2024"
+description = "Firma digital de PDF, de uno en uno o en bloque"
+publish = false
+default-run = "FirmaPeru"
+
+[[bin]]
+name = "FirmaPeru"
+path = "src/main.rs"
+
+[[bin]]
+name = "firma-cli"
+path = "src/bin/firma-cli.rs"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wgpu_no_default_features"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+lopdf = { version = "0.48", default-features = false }
+memchr = "2"
+rfd = { version = "0.15", default-features = false }
+raw-window-handle = "0.6"
+roxmltree = "0.21"
+wgpu = { version = "30", default-features = false, features = ["dx12", "std", "wgsl"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Credentials",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_Xps",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Time",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[build-dependencies]
+embed-manifest = "1"
+embed-resource = "3"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# El manejo de PDF y de imágenes sin optimizar es demasiado lento para probar.
+[profile.dev.package."*"]
+opt-level = 2
