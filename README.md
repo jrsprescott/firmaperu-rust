@@ -14,6 +14,7 @@ en uno o carpetas completas, con el DNI electrónico o un token.
   ReFirma).
 - Verificación de firmas con la lista de confianza del Indecopi.
 - Certificados: ver los instalados, leer los del DNI electrónico y eliminar solo los caducados.
+- Avisa al abrirse cuando hay una versión nueva, y la descarga e instala con un botón.
 
 ## DNI electrónico
 
@@ -34,6 +35,19 @@ cargo run --bin FirmaPeru
 instalador/crear.sh      # deja en dist/ la carpeta portátil y el MSI
 ```
 
+## Publicar una versión
+
+El programa busca las actualizaciones en las publicaciones (releases) de este repositorio. Solo las ve si el
+repositorio es público.
+
+1. Subir la versión en `Cargo.toml` y escribir las novedades en `instalador/novedades.txt`.
+2. Ejecutar `instalador/crear.sh`.
+3. Publicar los dos archivos juntos; sin `actualizacion.txt` nadie recibe el aviso:
+
+```bash
+gh release create v1.0.7 dist/FirmaPeru-1.0.7-x64.msi dist/actualizacion.txt --notes-file instalador/novedades.txt
+```
+
 ## Carpetas
 
 | Carpeta | Contenido |
@@ -48,4 +62,5 @@ instalador/crear.sh      # deja en dist/ la carpeta portátil y el MSI
 ## Pendiente de probar
 
 - Lectura y firma con DNI electrónicos reales de cada versión.
+- Actualizar desde el propio programa en una PC con el programa instalado.
 - Eliminar un certificado caducado instalado en Windows.

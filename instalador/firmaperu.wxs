@@ -10,6 +10,13 @@
     <Icon Id="firma.ico" SourceFile="$(var.Raiz)\recursos\icono.ico" />
     <Property Id="ARPPRODUCTICON" Value="firma.ico" />
 
+    <!-- Al actualizar desde el propio programa, se vuelve a abrir con la cuenta del usuario, sin permisos de más. -->
+    <Property Id="REABRIR" Secure="yes" />
+    <CustomAction Id="Reabrir" FileKey="Exe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="Reabrir" After="InstallFinalize">REABRIR AND NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="DesktopFolder" />
       <Directory Id="ProgramMenuFolder" />

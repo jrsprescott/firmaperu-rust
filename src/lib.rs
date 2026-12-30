@@ -11,6 +11,7 @@ pub mod objects;
 pub mod pdfium;
 pub mod sign;
 pub mod stamp;
+pub mod update;
 pub mod verify;
 
 /// Texto terminado en NUL para las funciones de Windows.

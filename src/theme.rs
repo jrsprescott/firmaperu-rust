@@ -99,6 +99,7 @@ fn menu_glyph(name: &str) -> (&'static str, Color32) {
         "certificates" => ("\u{e766}", ACCENT),
         "card" => ("\u{e2c8}", GREEN),
         "clean" => ("\u{e4a6}", RED),
+        "update" => ("\u{e20c}", ACCENT),
         "languages" => ("\u{e4a2}", GREEN),
         // Las firmas que añade el usuario llevan un sello.
         _ => glyph(name).unwrap_or(("\u{ea48}", VIOLET)),
@@ -329,6 +330,12 @@ pub fn main_menu(ui: &mut Ui, text: &str, content: impl FnOnce(&mut Ui)) {
         ui.data_mut(|d| d.insert_temp(id, is_open));
         ui.ctx().request_repaint();
     }
+}
+
+/// Botón de la cabecera que avisa de una versión nueva.
+pub fn update_button(ui: &mut Ui, version: &str) -> bool {
+    let text = RichText::new(format!("Actualizar a la {version}")).font(semibold(13.0)).color(Color32::WHITE);
+    ui.add(Button::new(text).fill(ACCENT)).on_hover_text("Hay una versión nueva del programa").clicked()
 }
 
 /// Marco de las ventanas.

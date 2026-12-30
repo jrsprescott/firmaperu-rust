@@ -25,4 +25,11 @@ PYTHONUTF8=1 python instalador/archivos.py "$portatil" "$w\\archivos.wxs"
     -out "$w\\" instalador/firmaperu.wxs "$w\\archivos.wxs"
 "$wix/light.exe" -nologo -ext WixUIExtension -cultures:es-es -spdb \
     -out "dist/FirmaPeru-$version-x64.msi" "$w\\firmaperu.wixobj" "$w\\archivos.wixobj"
-ls -la "$portatil" "dist/FirmaPeru-$version-x64.msi"
+# Lo que lee el programa para saber si hay una versión nueva. Se publica junto al MSI.
+{
+    echo "version=$version"
+    echo "sha256=$(sha256sum "dist/FirmaPeru-$version-x64.msi" | cut -d' ' -f1)"
+    echo
+    cat instalador/novedades.txt
+} > dist/actualizacion.txt
+ls -la "$portatil" "dist/FirmaPeru-$version-x64.msi" dist/actualizacion.txt

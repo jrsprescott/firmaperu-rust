@@ -17,6 +17,7 @@ use firmaperu::clock::Moment;
 use firmaperu::config::{Config, Emblem, HOLDER_ID, Kind, Style};
 use firmaperu::sign::{Job, Pages, Position};
 use firmaperu::stamp::{Content, Logo, Stamp};
+use firmaperu::update::{self, Update};
 use firmaperu::verify::{Lookup, Report, TrustList};
 use windows_sys::Win32::Foundation::FILETIME;
 
@@ -180,6 +181,14 @@ pub struct App {
     glance_task: Option<Task<Report>>,
     search: Option<String>,
     status: String,
+    /// Versión más reciente que esta, si la hay.
+    pub update: Option<Update>,
+    update_task: Option<Task<Result<Option<Update>, String>>>,
+    /// La búsqueda la pidió el usuario: hay que responderle aunque no haya nada nuevo.
+    is_update_asked: bool,
+    /// Falta avisar de la versión nueva.
+    is_update_unseen: bool,
+    pub download_task: Option<Task<Result<PathBuf, String>>>,
     icons: HashMap<&'static str, TextureHandle>,
     scale_factor: f32,
 }
@@ -283,11 +292,76 @@ impl App {
             glance_task: None,
             search: None,
             status: String::new(),
+            update: None,
+            update_task: None,
+            is_update_asked: false,
+            is_update_unseen: false,
+            download_task: None,
             icons,
             scale_factor: 0.0,
         };
         app.open(files);
+        app.find_update();
         app
+    }
+
+    /// Busca en otro hilo si hay una versión nueva.
+    fn find_update(&mut self) {
+        let (sender, task) = mpsc::channel();
+        self.update_task = Some(task);
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            update::clean();
+            let _ = sender.send(Update::find());
+            ctx.request_repaint();
+        });
+    }
+
+    /// Descarga la versión nueva en otro hilo. Al terminar se instala, si su ventana sigue abierta.
+    pub fn download_update(&mut self) {
+        let Some(update) = self.update.clone() else { return };
+        let (sender, task) = mpsc::channel();
+        self.download_task = Some(task);
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let _ = sender.send(update.download());
+            ctx.request_repaint();
+        });
+    }
+
+    /// Recoge la búsqueda y la descarga de versiones nuevas.
+    fn receive_update(&mut self) {
+        if let Some(found) = self.update_task.as_ref().and_then(|t| t.try_recv().ok()) {
+            self.update_task = None;
+            let is_asked = std::mem::take(&mut self.is_update_asked);
+            if is_asked {
+                self.status.clear();
+            }
+            match found {
+                Ok(Some(update)) => (self.update, self.is_update_unseen) = (Some(update), true),
+                // Sin conexión no se molesta a quien no lo pidió.
+                _ if !is_asked || self.dialog.is_open() => {}
+                Ok(None) => self.say(format!("Ya tiene la última versión, la {}.", update::CURRENT)),
+                Err(e) => self.say(format!("No se pudo buscar una versión nueva.\n\n{e}")),
+            }
+        }
+        // El aviso espera a que no se esté haciendo otra cosa.
+        if self.is_update_unseen && !self.dialog.is_open() && self.placing.is_none() && self.running.is_none() {
+            self.is_update_unseen = false;
+            self.dialog = Dialog::Update(String::new());
+        }
+        if !matches!(self.dialog, Dialog::Update(_)) {
+            // Se cerró la ventana: ya no se instala.
+            self.download_task = None;
+        }
+        if let Some(file) = self.download_task.as_ref().and_then(|t| t.try_recv().ok()) {
+            self.download_task = None;
+            match file.and_then(|f| update::install(&f)) {
+                // El instalador no puede reemplazar el programa mientras está abierto.
+                Ok(()) => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Err(e) => self.dialog = Dialog::Update(e),
+            }
+        }
     }
 
     pub fn say(&mut self, text: impl Into<String>) {
@@ -774,7 +848,20 @@ impl App {
                     let active = config.languages.iter().find(|l| l.active).map(|l| l.name.clone());
                     self.dialog = Dialog::Languages(active.unwrap_or_default());
                 }
+                ui.separator();
+                if item(ui, "update", "Buscar actualizaciones", None) {
+                    self.is_update_asked = true;
+                    self.status = "Buscando actualizaciones…".into();
+                    self.find_update();
+                }
             });
+            if let Some(update) = &self.update {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::update_button(ui, &update.version) {
+                        self.dialog = Dialog::Update(String::new());
+                    }
+                });
+            }
         });
     }
 
@@ -1211,6 +1298,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.adapt(&ctx);
         self.receive();
+        self.receive_update();
         self.keys(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
         if !dropped.is_empty() && !self.dialog.is_open() {

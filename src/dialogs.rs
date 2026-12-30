@@ -11,6 +11,7 @@ use firmaperu::cert::{self, Certificate, Validity};
 use firmaperu::config::{Config, Kind, Style};
 use firmaperu::sign::{Job, Pages, Position};
 use firmaperu::stamp::Logo;
+use firmaperu::update;
 use firmaperu::verify::{Report, Signature};
 use firmaperu::wide;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
@@ -49,6 +50,8 @@ pub enum Dialog {
         text: String,
     },
     Help,
+    /// Hay una versión nueva. Lleva el error de la última descarga.
+    Update(String),
 }
 
 impl Dialog {
@@ -768,6 +771,7 @@ fn body(app: &mut App, ui: &mut Ui, dialog: &mut Dialog) -> bool {
             }
             pressed.is_none()
         }
+        Dialog::Update(error) => new_version(app, ui, error),
         Dialog::Help => {
             let version = format!("Versión {} en Rust", env!("CARGO_PKG_VERSION"));
             ui.horizontal(|ui| {
@@ -793,6 +797,56 @@ fn body(app: &mut App, ui: &mut Ui, dialog: &mut Dialog) -> bool {
                           la versión oficial.";
             ui.label(RichText::new(origin).small().color(theme::MUTED));
             theme::footer(ui, &[], &[], Some(Action::new("Cerrar"))).is_none()
+        }
+    }
+}
+
+/// Aviso de una versión nueva, y su descarga.
+fn new_version(app: &mut App, ui: &mut Ui, error: &mut String) -> bool {
+    const LATER: &str = "Ahora no";
+    let Some(update) = &app.update else { return false };
+    let detail = format!("Versión {}. Usted tiene la {}.", update.version, update::CURRENT);
+    theme::heading(ui, "Hay una versión nueva", &detail);
+    if !update.notes.is_empty() {
+        theme::section(ui, "Novedades");
+        ScrollArea::vertical().max_height(list_height(ui, 220.0)).show(ui, |ui| {
+            theme::card(ui, |ui| ui.label(&update.notes));
+        });
+    }
+    if app.download_task.is_some() {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label("Descargando la actualización...");
+        });
+        // Al cerrar la ventana se descarta la descarga.
+        return theme::footer(ui, &[], &[Action::new("Cancelar")], None).is_none();
+    }
+    if !error.is_empty() {
+        theme::notice(ui, Tone::Bad, error);
+    }
+    let is_installed = update::is_installed();
+    ui.add_space(4.0);
+    theme::muted(
+        ui,
+        if is_installed {
+            "El programa se cerrará, Windows le pedirá permiso para instalar y se volverá a abrir."
+        } else {
+            "Esta copia es portátil: descargue el instalador desde la página del programa."
+        },
+    );
+    let main = Action::new(if is_installed { "Actualizar" } else { "Abrir la página" });
+    match theme::footer(ui, &[], &[Action::new(LATER)], Some(main)) {
+        None => true,
+        Some(LATER) => false,
+        Some(_) if is_installed => {
+            error.clear();
+            app.download_update();
+            true
+        }
+        Some(_) => {
+            // Abre el navegador; si falla, la ventana sigue abierta para intentarlo de nuevo.
+            std::process::Command::new("explorer.exe").arg(update::PAGE).spawn().is_err()
         }
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "firmaperu"
-version = "1.0.6"
+version = "1.0.7"
 edition = "2024"
 description = "Firma digital de PDF, de uno en uno o en bloque"
 publish = false
