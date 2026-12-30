@@ -1,2 +1,1 @@
-- El programa avisa al abrirse cuando hay una versión nueva, y la descarga e instala con un botón.
-- Se puede buscar a mano en Configuración, «Buscar actualizaciones».
+- Versión para comprobar la actualización automática. El programa no cambia en nada más.

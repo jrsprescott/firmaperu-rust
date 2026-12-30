@@ -3,8 +3,7 @@
 Adaptación interna a Rust del programa de escritorio Firma Perú, que estaba hecho en Java. Firma documentos PDF, de uno
 en uno o carpetas completas, con el DNI electrónico o un token.
 
-> **No es la versión oficial** ni está acreditada ante la IOFE. Los logos pertenecen a sus entidades: este repositorio
-> debe seguir siendo privado.
+> **No es la versión oficial** ni está acreditada ante la IOFE. Los logos pertenecen a sus entidades.
 
 ## Qué hace
 
