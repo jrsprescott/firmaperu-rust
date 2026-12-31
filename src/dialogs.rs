@@ -134,18 +134,27 @@ pub struct Certificates {
     request: Request,
     rows: Vec<Row>,
     chosen: Option<usize>,
+    /// El que ya se usó desde que se abrió el programa.
+    open: Option<usize>,
     pages: String,
     number: String,
     error: String,
 }
 
 impl Certificates {
-    pub fn new(request: Request) -> Result<Self, String> {
-        let rows: Vec<Row> = available()?.into_iter().map(Row::new).collect();
+    /// `session`: el de la última firma, que ya tiene su clave abierta. Queda elegido.
+    pub fn new(request: Request, session: Option<&Certificate>) -> Result<Self, String> {
+        let mut rows: Vec<Row> = available()?.into_iter().map(Row::new).collect();
+        let open = session.and_then(|s| {
+            let i = rows.iter().position(|r| r.certificate.encoded() == s.encoded())?;
+            // El de la lista se acaba de leer y pediría el PIN otra vez.
+            rows[i].certificate = s.clone();
+            (rows[i].validity == Validity::Current).then_some(i)
+        });
         // Con uno solo vigente no hay nada que elegir.
         let mut current = rows.iter().enumerate().filter(|(_, r)| r.validity == Validity::Current).map(|(i, _)| i);
-        let chosen = current.next().filter(|_| current.next().is_none());
-        Ok(Self { request, rows, chosen, pages: String::new(), number: String::new(), error: String::new() })
+        let chosen = open.or_else(|| current.next().filter(|_| current.next().is_none()));
+        Ok(Self { request, rows, chosen, open, pages: String::new(), number: String::new(), error: String::new() })
     }
 
     /// Devuelve `false` al cerrarse.
@@ -190,6 +199,13 @@ impl Certificates {
                 }
             }
         });
+        if self.open.is_some() && self.chosen == self.open {
+            theme::muted(
+                ui,
+                "Ya firmó con este certificado: no debería pedirle otra vez el código mientras no cierre el programa ni \
+                 retire el DNI o token.",
+            );
+        }
         let asks_pages = self.request.pages.is_none() && app.all_pages;
         if asks_pages {
             ui.add_space(4.0);
@@ -214,7 +230,7 @@ impl Certificates {
                 }
                 Err(e) => self.error = e,
             },
-            Some("Actualizar") => match Self::new(self.request.clone()) {
+            Some("Actualizar") => match Self::new(self.request.clone(), app.session.as_ref()) {
                 Ok(new) => *self = new,
                 Err(e) => self.error = e,
             },
@@ -787,7 +803,8 @@ fn body(app: &mut App, ui: &mut Ui, dialog: &mut Dialog) -> bool {
                      2. En la lista, deje marcados los que quiere firmar.\n\
                      3. Elija la firma en los botones o en el menú «Firmas». Con «Más firmas» usted decide la \
                      posición.\n\
-                     4. Elija su certificado y escriba su PIN.\n\n\
+                     4. Elija su certificado y escriba su PIN. No se le pedirá de nuevo hasta que cierre el programa \
+                     o retire el DNI o token.\n\n\
                      Un documento firmado se guarda junto al original con [F] en el nombre. Si son varios, en una \
                      carpeta nueva con [F].",
                 );

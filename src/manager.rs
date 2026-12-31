@@ -1,13 +1,13 @@
 //! Ventana de certificados: los instalados en la cuenta del usuario y los del DNI electrónico.
 //!
-//! Solo permite eliminar certificados instalados que ya caducaron.
+//! Permite eliminar los instalados que ya caducaron y las copias que deja en Windows cada DNI o token que se inserta.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use eframe::egui::{self, ScrollArea, Spinner, Ui};
 use firmaperu::card::{self, Card, Dnie};
-use firmaperu::cert::{self, KeyPlace, Validity};
+use firmaperu::cert::{self, Certificate, KeyPlace, Validity};
 
 use crate::dialogs::{Row, list_height, table, test_certificates};
 use crate::theme::{self, Action, Tone};
@@ -135,7 +135,7 @@ impl Manager {
     }
 
     fn list(&mut self, ui: &mut Ui) -> bool {
-        theme::heading(ui, "Certificados", "Vea sus certificados y elimine los que ya caducaron.");
+        theme::heading(ui, "Certificados", "Vea sus certificados y elimine los caducados o los de otras personas.");
         let tabs = [(Source::Computer, "En esta PC"), (Source::Card, "En el DNI o token")];
         if let Some(source) = theme::tabs(ui, self.source, &tabs) {
             self.source = source;
@@ -169,9 +169,14 @@ impl Manager {
                     theme::section(ui, if is_current { "Vigentes" } else { "Caducados o aún no vigentes" });
                 }
                 let (state, tone, dates, note) = row.state();
+                let mut lines =
+                    vec![format!("Emisor: {}", row.issuer), format!("Uso: {}", row.certificate.uses()), dates];
+                if self.source == Source::Computer {
+                    lines.push(format!("Clave privada: {}", self.place(&row.certificate)));
+                }
                 let line = theme::Row {
                     title: &row.name,
-                    lines: &[format!("Emisor: {}", row.issuer), format!("Uso: {}", row.certificate.uses()), dates],
+                    lines: &lines,
                     state: Some((state, tone)),
                     note: &note,
                     is_chosen: self.chosen == Some(i),
@@ -186,17 +191,18 @@ impl Manager {
             theme::notice(ui, *tone, text);
         }
         const CHOOSE: &str = "Elija un certificado de la lista.";
-        let is_expired = self.chosen.is_some_and(|i| expired.contains(&i));
+        let is_removable = self.source == Source::Computer
+            && self.chosen.and_then(|i| self.rows.get(i)).is_some_and(|r| r.certificate.is_removable());
         let why = match (self.source, self.chosen) {
             (Source::Card, _) => "Los certificados del DNI o token no se pueden eliminar desde aquí.",
             (_, None) => CHOOSE,
-            _ => "Solo se pueden eliminar los caducados.",
+            _ => "Está vigente y su clave está en esta PC: si se elimina, no se podría recuperar.",
         };
         let all = format!("Eliminar caducados ({})", expired.len());
         let mut left = vec![
             Action::new("Actualizar"),
             Action { is_enabled: self.chosen.is_some(), why: CHOOSE, ..Action::new("Ver") },
-            Action { is_enabled: is_expired, why, ..Action::new("Eliminar") },
+            Action { is_enabled: is_removable, why, ..Action::new("Eliminar") },
         ];
         if !expired.is_empty() {
             left.push(Action::new(&all));
@@ -219,6 +225,16 @@ impl Manager {
         true
     }
 
+    /// Dónde está la clave de un certificado de la lista.
+    fn place(&self, cert: &Certificate) -> &'static str {
+        match (self.source, cert.key_place()) {
+            (Source::Card, _) => "En la tarjeta",
+            (_, KeyPlace::Computer) => "En esta PC",
+            (_, KeyPlace::Device) => "En el DNI o token",
+            (_, KeyPlace::Missing) => "No está: con este certificado no se puede firmar",
+        }
+    }
+
     fn details(&mut self, ui: &mut Ui) {
         let Some(row) = self.chosen.and_then(|i| self.rows.get(i)) else { return };
         let cert = &row.certificate;
@@ -229,12 +245,7 @@ impl Manager {
         ui.add_space(6.0);
         let (document, organization, uses) = (cert.document(), cert.organization(), cert.uses());
         let (serial, algorithm, thumbprint) = (cert.serial(), cert.algorithm(), cert.thumbprint());
-        let place = match (self.source, cert.key_place()) {
-            (Source::Card, _) => "En la tarjeta",
-            (_, KeyPlace::Computer) => "En esta PC",
-            (_, KeyPlace::Device) => "En el DNI o token",
-            (_, KeyPlace::Missing) => "No está: con este certificado no se puede firmar",
-        };
+        let place = self.place(cert);
         let mut lines = vec![("Titular", &*row.name)];
         // No todos los llevan.
         lines.extend([("Documento", &*document), ("Entidad", &*organization)].iter().filter(|(_, v)| !v.is_empty()));
@@ -258,24 +269,32 @@ impl Manager {
 
     fn confirm(&mut self, ui: &mut Ui, rows: Vec<usize>) {
         let title = match rows.len() {
-            1 => "¿Eliminar este certificado caducado?".to_owned(),
+            1 => "¿Eliminar este certificado?".to_owned(),
             n => format!("¿Eliminar estos {n} certificados caducados?"),
         };
+        let is_current = |i: &usize| self.rows.get(*i).is_some_and(|r| r.validity != Validity::Expired);
+        let has_current = rows.iter().any(is_current);
         theme::heading(ui, &title, "Se quitarán de su cuenta de Windows en esta PC.");
         ScrollArea::vertical().max_height(list_height(ui, 300.0)).show(ui, |ui| {
             for row in rows.iter().filter_map(|&i| self.rows.get(i)) {
                 theme::card(ui, |ui| {
                     theme::strong(ui, &row.name);
                     theme::muted(ui, format!("Emisor: {}", row.issuer));
-                    theme::muted(ui, format!("Uso: {}   ·   Caducó el: {}", row.certificate.uses(), row.until));
+                    theme::muted(ui, format!("Uso: {}   ·   {}", row.certificate.uses(), row.state().2));
                 });
             }
         });
         theme::notice(
             ui,
             Tone::Warning,
-            "No se puede deshacer. Los documentos que ya firmó no cambian y su DNI electrónico no se toca. Si usó \
-             alguno para cifrar archivos o correos, consérvelo: podría necesitarlo para abrirlos.",
+            if has_current {
+                "Todavía está vigente: compruebe que no sea el suyo. Solo se quita la copia que Windows guardó en esta \
+                 PC; el DNI o token no se toca y sigue sirviendo. Si se vuelve a insertar aquí, Windows creará la copia \
+                 otra vez."
+            } else {
+                "No se puede deshacer. Los documentos que ya firmó no cambian y su DNI electrónico no se toca. Si usó \
+                 alguno para cifrar archivos o correos, consérvelo: podría necesitarlo para abrirlos."
+            },
         );
         let remove = Action { is_danger: true, ..Action::new("Eliminar") };
         match theme::footer(ui, &[], &[Action::new("Cancelar")], Some(remove)) {
@@ -291,7 +310,7 @@ impl Manager {
         let (mut done, mut errors) = (Vec::new(), Vec::new());
         for &i in rows {
             let Some(row) = self.rows.get(i) else { continue };
-            match if is_test { Ok(()) } else { cert::delete_expired(&row.certificate) } {
+            match if is_test { Ok(()) } else { cert::delete(&row.certificate) } {
                 Ok(()) => done.push(i),
                 Err(e) => errors.push(format!("{}: {e}", row.name)),
             }
@@ -305,8 +324,8 @@ impl Manager {
         }
         self.note = Some(if errors.is_empty() {
             let text = match done.len() {
-                1 => "Se eliminó 1 certificado caducado.".to_owned(),
-                n => format!("Se eliminaron {n} certificados caducados."),
+                1 => "Se eliminó 1 certificado.".to_owned(),
+                n => format!("Se eliminaron {n} certificados."),
             };
             (Tone::Good, text)
         } else {

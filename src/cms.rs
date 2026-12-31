@@ -148,8 +148,8 @@ fn explained(code: u32) -> String {
         ERROR_CANCELLED | CANCELLED | 0x8009_0036 | 0x8010_006E | 0x8010_0002 => "Se canceló el PIN.".into(),
         0x8010_006B => "El PIN no es correcto. Cuidado: tras varios intentos se bloquea.".into(),
         0x8010_006C => "El PIN está bloqueado. Debe desbloquearlo la entidad que emitió el certificado.".into(),
-        0x8010_0069 | 0x8010_000C | 0x8010_0017 | 0x8010_002E => {
-            "No se encontró la tarjeta. Revisa el lector y que el DNI esté bien insertado.".into()
+        0x8010_0068 | 0x8010_0069 | 0x8010_000C | 0x8010_0017 | 0x8010_002E => {
+            "No se encontró la tarjeta. Revisa el lector y que el DNI esté bien insertado, y vuelve a firmar.".into()
         }
         0x8009_000D | 0x8009_0016 | 0x8009_200B => {
             "Este certificado no tiene su clave privada disponible en este equipo.".into()

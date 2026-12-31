@@ -13,6 +13,7 @@ use eframe::egui::{
     TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
 use firmaperu::batch::{self, Outcome, Summary};
+use firmaperu::cert::Certificate;
 use firmaperu::clock::Moment;
 use firmaperu::config::{Config, Emblem, HOLDER_ID, Kind, Style};
 use firmaperu::sign::{Job, Pages, Position};
@@ -143,6 +144,7 @@ enum Progress {
 pub struct Running {
     events: Receiver<Progress>,
     cancel: Arc<AtomicBool>,
+    certificate: Certificate,
     pub note: String,
     pub done: usize,
     pub failed: usize,
@@ -173,6 +175,9 @@ pub struct App {
     placing: Option<Placing>,
     pub dialog: Dialog,
     pub running: Option<Running>,
+    /// Certificado de la última firma. Guarda su clave abierta: así el PIN se escribe una sola vez mientras el programa
+    /// siga abierto. El PIN no pasa por aquí ni se guarda en el disco.
+    pub session: Option<Certificate>,
     pub trust: Arc<TrustList>,
     trust_task: Option<Task<TrustList>>,
     pub report_task: Option<Task<Result<Report, String>>>,
@@ -285,6 +290,7 @@ impl App {
             emblem: Emblem::Entity,
             placing: None,
             running: None,
+            session: None,
             trust: Arc::new(trust),
             trust_task,
             report_task: None,
@@ -489,7 +495,7 @@ impl App {
     }
 
     pub fn ask_certificate(&mut self, request: Request) {
-        self.dialog = match dialogs::Certificates::new(request) {
+        self.dialog = match dialogs::Certificates::new(request, self.session.as_ref()) {
             Ok(d) => Dialog::Certificates(d),
             Err(e) => Dialog::Message(e),
         };
@@ -533,6 +539,7 @@ impl App {
         self.running = Some(Running {
             events,
             cancel: Arc::clone(&cancel),
+            certificate: job.certificate.clone(),
             note: "Comprobando el certificado…".into(),
             done: 0,
             failed: 0,
@@ -647,12 +654,18 @@ impl App {
                         running.done += 1;
                         running.failed += usize::from(outcome.result.is_err());
                     }
-                    Progress::Finished(result) => finished = Some((result, running.total)),
+                    Progress::Finished(result) => finished = Some((result, running.total, running.certificate.clone())),
                 }
             }
         }
-        if let Some((result, total)) = finished {
+        if let Some((result, total, certificate)) = finished {
             self.running = None;
+            match &result {
+                // Con el token retirado o el PIN cancelado la clave abierta ya no sirve: la próxima vez se abre otra.
+                Ok(summary) if summary.is_key_lost => self.session = None,
+                Ok(summary) if !summary.outcomes.is_empty() => self.session = Some(certificate),
+                _ => {}
+            }
             self.finish(result, total);
         }
     }

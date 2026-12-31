@@ -22,6 +22,8 @@ pub struct Summary {
     pub elapsed: Duration,
     /// Por qué se detuvo antes de terminar.
     pub stopped: Option<String>,
+    /// La clave o el PIN fallaron: no conviene seguir usando la clave que quedó abierta.
+    pub is_key_lost: bool,
 }
 
 impl Summary {
@@ -93,7 +95,7 @@ pub fn run(files: &[PathBuf], job: &Job, cancel: &AtomicBool, report: &dyn Fn(&O
         });
         if let Err(SignError::Key(e)) = &result {
             // Seguir pediría el PIN una y otra vez, y la tarjeta se bloquea.
-            summary.stopped = Some(e.clone());
+            (summary.stopped, summary.is_key_lost) = (Some(e.clone()), true);
         }
         let outcome = Outcome { input: input.clone(), result: result.map_err(|e| e.to_string()) };
         report(&outcome);

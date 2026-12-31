@@ -109,12 +109,12 @@ impl Store {
         (!found.is_null()).then_some(Certificate(found))
     }
 
-    /// Quita un certificado, solo si ya caducó.
-    fn delete_expired(&self, cert: &Certificate) -> Result<(), String> {
+    /// Quita un certificado, solo si se puede prescindir de él.
+    fn delete(&self, cert: &Certificate) -> Result<(), String> {
         let found = self.find(cert).ok_or("Ese certificado ya no está instalado.")?;
         // Se mira el guardado, no el que se mostró: es el que se va a borrar.
-        if found.validity() != Validity::Expired {
-            return Err("Solo se pueden eliminar certificados caducados.".into());
+        if !found.is_removable() {
+            return Err("Está vigente y su clave está en esta PC: si se elimina, no se podría recuperar.".into());
         }
         // SAFETY: certificado de este almacén; la función libera una copia, por eso se le da una suya.
         let ok = unsafe { CertDeleteCertificateFromStore(CertDuplicateCertificateContext(found.0)) } != 0;
@@ -163,13 +163,14 @@ pub fn installed() -> Result<Vec<Certificate>, String> {
     Ok(list)
 }
 
-/// Elimina de la cuenta del usuario un certificado caducado. No toca la tarjeta ni la clave.
+/// Elimina de la cuenta del usuario un certificado caducado o la copia de uno que está en una tarjeta. No toca la
+/// tarjeta ni la clave.
 ///
 /// # Errors
 ///
-/// Si no ha caducado, ya no está o Windows no lo permite.
-pub fn delete_expired(cert: &Certificate) -> Result<(), String> {
-    Store::personal()?.delete_expired(cert)
+/// Si no es de esos (ver [`Certificate::is_removable`]), ya no está o Windows no lo permite.
+pub fn delete(cert: &Certificate) -> Result<(), String> {
+    Store::personal()?.delete(cert)
 }
 
 /// Dónde está la clave privada de un certificado instalado.
@@ -383,6 +384,14 @@ impl Certificate {
         if is_computer { KeyPlace::Computer } else { KeyPlace::Device }
     }
 
+    /// Si se puede quitar de Windows sin perder nada: ya caducó, o su clave no está en esta PC.
+    ///
+    /// Windows copia aquí los certificados de cada tarjeta o token que se inserta, y la copia se queda al retirarlo. Sin
+    /// la tarjeta no sirve para firmar, y al insertarla Windows la vuelve a crear.
+    pub fn is_removable(&self) -> bool {
+        self.validity() == Validity::Expired || self.key_place() != KeyPlace::Computer
+    }
+
     /// Para qué se emitió.
     pub fn uses(&self) -> String {
         let usage = self.usage();
@@ -536,10 +545,26 @@ mod tests {
     use super::*;
     use windows_sys::Win32::Security::Cryptography::{
         CERT_STORE_ADD_ALWAYS, CERT_STORE_PROV_MEMORY, CertAddCertificateContextToStore, CertOpenStore,
+        CertSetCertificateContextProperty,
     };
 
+    /// Anota en un certificado qué programa guarda su clave, como hace Windows.
+    fn set_provider(cert: &Certificate, provider: &str) {
+        let (mut container, mut provider) = (wide("prueba"), wide(provider));
+        let info = CRYPT_KEY_PROV_INFO {
+            pwszContainerName: container.as_mut_ptr(),
+            pwszProvName: provider.as_mut_ptr(),
+            ..Default::default()
+        };
+        // SAFETY: certificado, estructura y nombres vivos; Windows guarda su propia copia.
+        let ok = unsafe {
+            CertSetCertificateContextProperty(cert.0, CERT_KEY_PROV_INFO_PROP_ID, 0, (&raw const info).cast())
+        };
+        assert_ne!(ok, 0, "se anota");
+    }
+
     #[test]
-    fn deletes_only_expired_certificates() {
+    fn deletes_only_what_can_be_spared() {
         // Un almacén en memoria: la prueba no toca los certificados del equipo.
         // SAFETY: almacén propio, que se cierra una vez.
         let store = Store(unsafe { CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, ptr::null()) });
@@ -552,13 +577,38 @@ mod tests {
             assert_ne!(ok, 0, "se añade");
         }
         assert_eq!(old.validity(), Validity::Expired);
-        assert!(store.delete_expired(&current).is_err(), "el vigente no se elimina");
+        set_provider(&store.find(&current).expect("está"), "Microsoft Software Key Storage Provider");
+        assert!(store.delete(&current).is_err(), "el vigente con su clave en la PC no se elimina");
         assert_eq!(store.certificates().len(), 2);
-        store.delete_expired(&old).expect("el caducado se elimina");
+        store.delete(&old).expect("el caducado se elimina");
         let left = store.certificates();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].encoded(), current.encoded());
-        assert!(store.delete_expired(&old).is_err(), "ya no está");
+        assert!(store.delete(&old).is_err(), "ya no está");
+        set_provider(&left[0], "Microsoft Base Smart Card Crypto Provider");
+        assert_eq!(left[0].key_place(), KeyPlace::Device);
+        store.delete(&current).expect("la copia del token se elimina aunque esté vigente");
+        assert!(store.certificates().is_empty());
+    }
+
+    #[test]
+    #[ignore = "instala y elimina un certificado ficticio en la cuenta de Windows"]
+    fn deletes_a_token_copy_from_windows() {
+        // Solo la parte pública y vigente, como la que deja un token al insertarlo.
+        let copy = Certificate::from_der(test_certificate().encoded()).expect("se abre");
+        set_provider(&copy, "Microsoft Base Smart Card Crypto Provider");
+        let is_installed = || installed().expect("se lee").iter().any(|c| c.encoded() == copy.encoded());
+        assert!(!is_installed(), "no debe estar antes de la prueba");
+        let before = installed().expect("se lee").len();
+        let store = Store::personal().expect("se abre");
+        // SAFETY: almacén y certificado vivos.
+        let ok = unsafe { CertAddCertificateContextToStore(store.0, copy.0, CERT_STORE_ADD_ALWAYS, ptr::null_mut()) };
+        assert_ne!(ok, 0, "se instala");
+        drop(store);
+        assert!(is_installed());
+        delete(&copy).expect("se elimina");
+        assert!(!is_installed());
+        assert_eq!(installed().expect("se lee").len(), before, "los demás siguen");
     }
 
     #[test]

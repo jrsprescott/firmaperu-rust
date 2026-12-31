@@ -1,1 +1,2 @@
-- Versión para comprobar la actualización automática. El programa no cambia en nada más.
+- El código del DNI o token se escribe una sola vez: no se vuelve a pedir hasta cerrar el programa o retirar el token.
+- En «Certificados» ya se pueden eliminar los de otras personas que usaron su token en esta PC, aunque sigan vigentes.

@@ -12,7 +12,9 @@ en uno o carpetas completas, con el DNI electrónico o un token.
 - La firma titular puede llevar el logo del Gobierno Regional, el escudo del Perú o el visto (los dos últimos, de
   ReFirma).
 - Verificación de firmas con la lista de confianza del Indecopi.
-- Certificados: ver los instalados, leer los del DNI electrónico y eliminar solo los caducados.
+- Certificados: ver los instalados, leer los del DNI electrónico y eliminar los caducados o las copias que
+  dejan en Windows los DNI y tokens de otras personas.
+- El PIN se escribe una sola vez mientras el programa siga abierto y no se retire el DNI o token.
 - Avisa al abrirse cuando hay una versión nueva, y la descarga e instala con un botón.
 
 ## DNI electrónico
@@ -62,4 +64,5 @@ gh release create v1.0.7 dist/FirmaPeru-1.0.7-x64.msi dist/actualizacion.txt --n
 
 - Lectura y firma con DNI electrónicos reales de cada versión.
 - Actualizar desde el propio programa en una PC con el programa instalado.
-- Eliminar un certificado caducado instalado en Windows.
+- Eliminar un certificado instalado en Windows, caducado o copiado de un token.
+- Firmar varios documentos seguidos con un token real sin que vuelva a pedir el PIN.
